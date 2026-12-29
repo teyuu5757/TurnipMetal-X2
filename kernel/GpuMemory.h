@@ -58,6 +58,7 @@ public:
     bool wired() const {return wired_;}
     bool readOnly() const {return read_only_;}         /* the owner's pages could only be wired for reading */
     size_t bytes() const {return bytes_;}
+    size_t first() const {return first_;}              /* where in the descriptor they begin */
     size_t spanCount() const {return span_count_;}
     const GpuSpan *spans() const {return spans_;}
     void *mapping() const {return mapping_;}

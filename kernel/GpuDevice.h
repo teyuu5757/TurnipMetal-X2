@@ -118,6 +118,9 @@ public:
     /* A program hears of what the render server's reserve, and as much again for the windows and the other programs, leave. */
     void info(const GpuConnection *c,GpuInfo *out) const {*out=config_.info;if(!c->render_server)out->budget_bytes-=2*config_.render_reserve;}
     IOReturn createBo(GpuConnection *,void *task,const GpuBoCreate &,GpuBoCreated *);
+    /* For a driver in the kernel, which has a surface's memory and no task that may look it up: a handle of the surface, once some program
+     * has imported it, and where the GPU has the memory's byte at offset. */
+    IOReturn adoptSurface(GpuConnection *,const IOMemoryDescriptor *,uint64_t offset,uint64_t bytes,GpuBoCreated *);
     IOReturn setBoState(GpuConnection *,const GpuBoState &,uint32_t *before);
     IOReturn createQueue(GpuConnection *,GpuQueueCreated *);
     IOReturn createEvent(GpuConnection *,GpuTimeline *shared,uint64_t initial,GpuEventCreated *);

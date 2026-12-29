@@ -252,6 +252,21 @@ IOReturn GpuDevice::importSurface(GpuConnection *c,void *task,uint32_t id,GpuBoC
     if(status)GpuCallEnter(sweeper_);
     return status;
 }
+IOReturn GpuDevice::adoptSurface(GpuConnection *c,const IOMemoryDescriptor *memory,uint64_t offset,uint64_t bytes,GpuBoCreated *out)
+{
+    *out={};
+    GpuHeld held(lock_);
+    GpuSurface *s=surfaces_;
+    while(s && s->memory.descriptor()!=memory)s=s->next;
+    if(!s || !memory)return kIOReturnNotFound;
+    const uint64_t first=s->memory.first(),all=s->memory.bytes();
+    if(offset<first || bytes>all || offset-first>all-bytes)return kIOReturnBadArgument;
+    if(!(out->handle=c->closed?0:addHandleLocked(c,GpuHandleEntry::Surface,s)))return kIOReturnNoResources;
+    ++s->handles;
+    askLocked(s,c->render_server);
+    out->iova=s->range.iova+(offset-first);out->bytes=bytes;
+    return kIOReturnSuccess;
+}
 /* worker_ is their thread: wiring a large surface takes milliseconds, most of them for zeroing its pages. */
 void GpuDevice::askLocked(GpuSurface *s,bool render_server)
 {
