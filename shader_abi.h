@@ -12,7 +12,7 @@
 namespace shader {
 
 // The GPU that shaders are compiled for. The backend opens no other.
-constexpr uint32_t chipID = 0x44050001;                // SM8750's Adreno 830
+constexpr uint32_t chipID = 0x44070031;                // the Adreno X2-85 of the Snapdragon X2 Elite
 constexpr uint64_t ucheTrapBase = 0x1fffffffff000;
 
 // What Metal's compiler service hands the plug-in: serialized bitcode (bit 8) of this version, in which it has already written the
