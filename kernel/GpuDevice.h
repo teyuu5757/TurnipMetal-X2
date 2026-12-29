@@ -153,6 +153,10 @@ public:
     void setClock(uint64_t gpu,uint64_t cpu);
 
     size_t describe(char *out,size_t size);
+    /* The owner of the job that has been on its ring longest, in one line. */
+    size_t busyWith(char *out,size_t size);
+    /* A program that is the render server has the GPU open. */
+    bool served();
     uint64_t wiredBytes() const {return __atomic_load_n(&wired_,__ATOMIC_RELAXED);}
     GpuSpace &space() {return *config_.space;}
 

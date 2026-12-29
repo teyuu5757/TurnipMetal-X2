@@ -603,6 +603,29 @@ void GpuDevice::setClock(uint64_t gpu,uint64_t cpu)
     for(GpuConnection *c=connections_;c;c=c->next)__atomic_store_n(&c->slots.page->clock_zero,zero,__ATOMIC_RELEASE);
 }
 
+size_t GpuDevice::busyWith(char *out,size_t size)
+{
+    char name[sizeof(GpuConnection::name)]="nobody";
+    unsigned jobs=0,line=0;
+    int pid=0;
+    uint64_t since=0;
+    GpuHeld held(lock_);                               /* an owner stays as long as its jobs */
+    scheduler_.eachPending([&](const GpuJob *) {++line;});
+    {
+        GpuHeld completion(scheduler_.completion());
+        if(const GpuJob *job=scheduler_.oldest(&jobs,&since)) {memcpy(name,job->owner->name,sizeof name);pid=job->owner->pid;}
+    }
+    const int n=snprintf(out,size,"%s[%d] for %u ms, %u on the rings, %u in the line",name,pid,
+        since?uint32_t(GpuAbsToNs(GpuNow()-since)/1000000):0u,jobs,line);
+    return n<0?0:size_t(n);
+}
+bool GpuDevice::served()
+{
+    GpuHeld held(lock_);
+    for(const GpuConnection *c=connections_;c;c=c->next)if(c->render_server && c->pid && !c->closed)return true;
+    return false;
+}
+
 size_t GpuDevice::describe(char *out,size_t size)
 {
     size_t used=0;

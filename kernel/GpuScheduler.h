@@ -78,6 +78,18 @@ public:
     GpuJob *rewind(bool blame,Replay &replay);
     template<class F> void eachPending(F f) {for(GpuJob *job=pending_.first;job;job=job->next)f(job);}
     GpuSpin &completion() {return completion_;}
+    /* Under completion(): the first job of the ring that has had work longest, and how many are on all of them. */
+    const GpuJob *oldest(unsigned *jobs,uint64_t *since) const
+    {
+        const Lane *first=nullptr;
+        *jobs=0;
+        for(const Lane &lane:lanes_) {
+            *jobs+=lane.depth();
+            if(lane.running.first && (!first || lane.busy_since<first->busy_since))first=&lane;
+        }
+        *since=first?first->busy_since:0;
+        return first?first->running.first:nullptr;
+    }
 
 private:
     GpuRings *rings_=nullptr;
