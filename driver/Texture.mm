@@ -86,7 +86,7 @@ SurfacePixels pixelsOf(IOSurfaceRef surface, NSUInteger plane) {
         .elementPixels = uint32_t(IOSurfaceGetElementWidthOfPlane(surface, plane) * IOSurfaceGetElementHeightOfPlane(surface, plane)),
         .compressionType = IOSurfaceGetPlaneCount(surface) ? IOSurfaceGetCompressionTypeOfPlane(surface, plane) : 0,
         .planes = uint32_t(IOSurfaceGetPlaneCount(surface)),
-        .surfaceBytes = IOSurfaceGetAllocSize(surface),
+        .surfaceBytes = 0,                             // no room for compressed pixels: the display reads plain rows
     });
 }
 
