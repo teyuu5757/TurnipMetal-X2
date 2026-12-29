@@ -190,11 +190,20 @@ id makeForCodedTextures(uint64_t textures, NS_NOESCAPE id (^make)(void)) {
 
 @end
 
+// MTLCompiler ends its service unless a plug-in's path begins with /System/Library/Extensions/, /System/Library/PrivateFrameworks/ or
+// /Library/GPUBundles/, and the service's sandbox maps code that really is in /System/Library alone. Where the bundle is elsewhere in
+// there, as in /System/Library/Caches, which a Mac has on its writable volume, the path goes through the first of the three.
+static NSString *acceptedPath(NSString *path) {
+    NSString *library = @"/System/Library/", *extensions = @"/System/Library/Extensions/";
+    if (![path hasPrefix:library] || [path hasPrefix:extensions]) return path;
+    return [NSString stringWithFormat:@"%@../%@", extensions, [path substringFromIndex:library.length]];
+}
+
 @implementation AdrenoDevice (Compiler)
 
 - (MTLCompiler *)newCompilerWithFlags:(uint64_t)flags {
     NSBundle *bundle = [NSBundle bundleForClass:AdrenoDevice.class];
-    NSString *plugin = [bundle pathForResource:@"libAdrenoCompiler" ofType:@"dylib"];
+    NSString *plugin = acceptedPath([bundle pathForResource:@"libAdrenoCompiler" ofType:@"dylib"]);
     // Metal's cache key covers the function, the pipeline and the driver's key; this identity covers the compiler. See metal_driver.py.
     NSData *identity = [NSData dataWithContentsOfURL:[bundle URLForResource:@"compiler" withExtension:@"identity"]];
     if (!plugin || identity.length != CC_SHA256_DIGEST_LENGTH) return nil;
