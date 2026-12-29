@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import runpy
+import sys
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -17,7 +18,7 @@ def main():
     compiler, driver = backend['build'](tree, output, host_includes=HERE / 'include', jobs=os.environ.get('JOBS', '6'),
                                          driver_options=['b_sanitize=address,undefined', 'b_lundef=false'])
 
-    libraries = ['-Wl,--gc-sections', '-lz', '-lm', '-ldl', '-lpthread']
+    libraries = ['-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections', '-lz', '-lm', '-ldl', '-lpthread']
     shaders = output / 'shaders'
     shaders.mkdir(exist_ok=True)
     run('c++', compiler.compile(HERE / 'shaders.cpp', 'tu_shader.cc', output / 'shaders.o'),

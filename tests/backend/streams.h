@@ -33,7 +33,7 @@ private:
     static const uint32_t *words(uint64_t iova, uint32_t dwords) {
         const fake::Bo *bo = fake::find(iova);
         if (!bo || iova + 4ull * dwords > bo->iova + bo->bytes) {
-            printf("a stream of %u words at %#lx is not in live memory\n", dwords, iova);
+            printf("a stream of %u words at %#llx is not in live memory\n", dwords, static_cast<unsigned long long>(iova));
             abort();
         }
         return reinterpret_cast<const uint32_t *>(bo->memory + (iova - bo->iova));
@@ -67,14 +67,14 @@ private:
                 }
                 visit(packet);
                 if (chains ? at != end : level == 3) {
-                    printf("a call at %#lx that the hardware cannot make\n", iova + 4 * (dwords - (end - at) - 4));
+                    printf("a call at %#llx that the hardware cannot make\n", static_cast<unsigned long long>(iova + 4 * (dwords - (end - at) - 4)));
                     abort();
                 }
                 const auto now = std::exchange(next, {});
                 if (level == 1 && at + 3 < end && at[0] == shader::packet(CP_INDIRECT_BUFFER, 3)) next = copied(at[1] | uint64_t(at[2]) << 32, std::min(at[3] & 0xfffff, 512u));
                 run(packet.payload[0] | uint64_t(packet.payload[1]) << 32, packet.payload[2] & 0xfffff, level + calls, now);
             } else {
-                printf("%#x at %#lx is no packet\n", header, iova + 4 * (dwords - (end - at) - 1));
+                printf("%#x at %#llx is no packet\n", header, static_cast<unsigned long long>(iova + 4 * (dwords - (end - at) - 1)));
                 abort();
             }
         }

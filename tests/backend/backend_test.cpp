@@ -2048,7 +2048,15 @@ static void aCommandBufferIsUsedAgain(Queue *queue) {
     recycle(device, buffer);
 }
 
+#ifdef __APPLE__
+#include <libproc.h>                                   // after the stand-in of IOKit, whose names Mach has as macros
+static size_t threads() {
+    struct proc_taskinfo info = {};
+    return proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &info, sizeof info) == sizeof info ? info.pti_threadnum : 0;
+}
+#else
 static size_t threads() { return std::distance(std::filesystem::directory_iterator("/proc/self/task"), {}); }
+#endif
 
 /* A thread that was joined may still be listed for a moment. */
 static bool endsWith(size_t count) {

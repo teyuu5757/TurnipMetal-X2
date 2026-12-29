@@ -108,7 +108,8 @@ class Build:
 
     def __init__(self, tree, directory, options, cross=None, jobs='6'):
         self.tree, self.directory = tree, directory
-        self.nm, self.ar, self.prefix = (LLVM / 'llvm-nm', LLVM / 'llvm-ar', '_') if cross else ('nm', 'ar', '')
+        # Apple's names have a leading underscore, also when this machine is a Mac.
+        self.nm, self.ar, self.prefix = (LLVM / 'llvm-nm', LLVM / 'llvm-ar', '_') if cross else ('nm', 'ar', '_' if sys.platform == 'darwin' else '')
         stamp = directory / '.options'
         wanted = '\n'.join([os.environ.get('TOOLCHAIN', ''), *OPTIONS, *options, cross.read_text() if cross else ''])
         if not stamp.is_file() or stamp.read_text() != wanted:
@@ -230,7 +231,7 @@ def build(tree, output, sdk=None, host_includes=None, jobs='6', driver_options=(
         (output / 'compiler/flags').write_text(compiler.flags())
         driver = Build(tree, output / 'build-driver', [*driver_options, *release], cross, jobs)
     else:
-        driver = Build(tree, output / 'build-driver', [*driver_options, *checked, f'cpp_args=-I{host_includes}'], jobs=jobs)
+        driver = Build(tree, output / 'build-driver', [*driver_options, *checked, f'cpp_args={["-I" + str(host_includes)]!r}'], jobs=jobs)  # as a list: the path may have blanks
     driver.archive(output / 'driver/libadreno.a', vulkan=True)
     (output / 'driver/flags').write_text(f'-isystem{tree / "include"}\n')
     return host, driver
