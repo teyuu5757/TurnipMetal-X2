@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# For the backend's test on a Mac (tools/build-mac --test). Mesa packs an index size that it then masks away; Apple's clang checks the
+# load of that enum, and the compilers of a Linux host do not.
+enum:adreno_pm4.xml.h

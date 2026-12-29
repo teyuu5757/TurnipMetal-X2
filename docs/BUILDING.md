@@ -36,6 +36,22 @@ Three stages run one after the other:
 
 The next build repeats only what a change touches. A deleted `build/` costs less than the first time, for `inputs/compile-cache` keeps the compiler's results.
 
+## On a Mac
+
+`tools/build-mac` does the same on a Mac with Apple silicon, without a container. It needs
+
+- Xcode, and an SDK of macOS 26 (`MacOSX26.*.sdk`, in Xcode or the Command Line Tools; `--sdk` names another);
+- Python 3.11 or later, meson, ninja and cmake on `PATH`, and mako in that Python. For example:
+
+```bash
+python3 -m venv build/venv && build/venv/bin/pip install meson ninja cmake mako
+PATH="$PWD/build/venv/bin:$PATH" tools/build-mac
+```
+
+The options `--output`, `--inputs`, `--sdk`, `--jobs` and `--programs` are those of `tools/build`. `tools/build-mac --test [NAME...]` runs [`tools/test`](TESTING.md).
+
+Apple's bison is 2.3, older than Mesa needs; where `PATH` has no newer one, `tools/mac/bison23.py` rewrites Mesa's two grammars for it. The bytes differ from those of the Linux build, because the compiler does.
+
 ## What comes out
 
 - `build/TurnipMetal.bundle`;

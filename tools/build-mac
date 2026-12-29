@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Copyright (c) 2026 @hane.fly: the steps and their order follow build.py of AetherMetal 78ef592, which runs the scripts of tools/ on a
+# Mac for iOS. Here they build for macOS.
+"""Build TurnipMetal.bundle on a Mac with Apple silicon, with Xcode's tools and without a container.
+
+  tools/build-mac                    OUTPUT/TurnipMetal.bundle and OUTPUT/TurnipMetal.json, as tools/build makes them on Linux
+  tools/build-mac --programs         also OUTPUT/programs, what tests and times the driver on a device
+  tools/build-mac --test [NAME...]   tools/test, with what it needs on a Mac
+
+The scripts of tools/ are used as they are; what they take from the container of tools/Dockerfile (its paths, ccache, rcodesign) is given
+here. Wanted on PATH: Python 3.11 or later with mako, meson, ninja and cmake. The rest of OUTPUT is what the next build starts from."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shlex
+import shutil
+import subprocess
+import sys
+
+REPO = Path(__file__).resolve().parents[1]
+MAC = REPO / 'tools/mac'
+LD = '/usr/bin/ld'
+DEPLOYMENT = '26.0'                                        # as in tools/metal_compiler.py and tools/metal_driver.py
+sys.dont_write_bytecode = True
+
+
+def run(*args, **kwargs):
+    return subprocess.run([str(a) for a in args], check=True, **kwargs)
+
+
+def ask(*args):
+    return run(*args, capture_output=True, text=True).stdout.strip()
+
+
+def find_sdk():
+    """driver/MetalSPI.h declares what the SDK of Xcode 26.1 lacks. The SDK of macOS 27 has some of it itself, in other words, so the newest
+    SDK of macOS 26 that this Mac has is taken."""
+    places = [Path(ask('xcode-select', '-p')) / 'Platforms/MacOSX.platform/Developer/SDKs', Path('/Library/Developer/CommandLineTools/SDKs')]
+    found = [sdk for place in places for sdk in place.glob('MacOSX26.*.sdk')]
+    if not found:
+        sys.exit('no SDK of macOS 26 here (MacOSX26.*.sdk, in Xcode or the Command Line Tools): name one with --sdk')
+    return max(found, key=lambda sdk: [int(n) for n in re.findall(r'\d+', sdk.name)])
+
+
+class Mac:
+    """This Mac's tools under the names that the scripts of tools/ call, and those scripts told where things are."""
+
+    def __init__(self, output, inputs, sdk, jobs):
+        self.output, self.inputs, self.sdk, self.jobs = output, inputs, sdk, str(jobs)
+        self.version = json.loads((sdk / 'SDKSettings.json').read_text())['Version']
+        self.tools = output / 'toolchain/bin'
+        self.target = ['-target', f'arm64e-apple-macos{DEPLOYMENT}', '-isysroot', str(sdk), '-fstack-protector-strong']
+        self.environment()
+        sys.path.insert(0, str(REPO / 'tools'))
+        import metal_backend, metal_compiler, metal_driver, metal_programs
+        self.backend, self.compiler, self.driver, self.programs = metal_backend, metal_compiler, metal_driver, metal_programs
+        for module in (metal_backend, metal_compiler, metal_driver):
+            module.LLVM = self.tools
+        metal_backend.LINKER = metal_compiler.LINKER = metal_driver.LD = metal_programs.LD = LD
+        metal_backend.Build, metal_backend.darwin_cross = self.build_class(metal_backend.Build), self.cross
+        metal_compiler.ROOT, metal_compiler.TURNIP = output / 'compiler', output / 'backend/compiler'
+        metal_driver.SDK = metal_programs.SDK = sdk
+        metal_driver.SDK_VERSION = self.version
+        metal_programs.CLANG = str(self.tools / 'clang++')
+
+    def environment(self):
+        self.tools.mkdir(parents=True, exist_ok=True)
+        for name, tool in (('clang', 'clang'), ('clang++', 'clang++'), ('llvm-nm', 'llvm-nm'), ('llvm-ar', 'ar'), ('llvm-ranlib', 'ranlib'),
+                           ('llvm-objdump', 'llvm-objdump')):
+            link, real = self.tools / name, ask('xcrun', '-f', tool)
+            if not link.is_symlink() or os.readlink(link) != real:
+                link.unlink(missing_ok=True)
+                link.symlink_to(real)
+        # Apple's bison is 2.3, older than Mesa's two grammars are written for. A newer one on PATH is used.
+        shim = self.tools / 'bison'
+        shim.unlink(missing_ok=True)
+        if int(re.search(r'(\d+)\.', ask('bison', '--version'))[1]) < 3:
+            shim.write_text(f'#!/bin/sh\nexec /usr/bin/python3 {shlex.quote(str(MAC / "bison23.py"))} "$@"\n')
+            shim.chmod(0o755)
+        for tool in ('meson', 'ninja', 'cmake', 'git', 'patch'):
+            if not shutil.which(tool):
+                sys.exit(f'{tool} is not on PATH')
+        self.toolchain = ask(self.tools / 'clang', '--version').split('\n')[0] + ' SDK ' + self.version
+        # SDKROOT: the toolchain's own clang knows no SDK by itself, as /usr/bin/clang does.
+        os.environ.update(PATH=f'{self.tools}:{os.environ["PATH"]}', LC_ALL='C', PYTHONDONTWRITEBYTECODE='1', MACOS_SDK=str(self.sdk),
+                          SDKROOT=str(self.sdk), TOOLCHAIN=self.toolchain, JOBS=self.jobs)
+        for name in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS', 'CC', 'CXX'):
+            os.environ.pop(name, None)
+
+    def build_class(self, base):
+        tools = self.tools
+
+        class Build(base):
+            """Apple's names have a leading underscore in this Mac's own objects too, and its nm and ar are the toolchain's."""
+
+            def __init__(self, tree, directory, options, cross=None, jobs='6'):
+                super().__init__(tree, directory, options, cross, jobs)
+                self.nm, self.ar, self.prefix = tools / 'llvm-nm', tools / 'llvm-ar', '_'
+
+        return Build
+
+    def cross(self, output, sdk):
+        """darwin_cross with this Mac's tools and without ccache. A Mac runs no arm64e program of its own, so Meson is told that this is a
+        cross build."""
+        flags = ['-target', 'arm64e-apple-macos14.0', '-isysroot', str(sdk), '-fstack-protector-strong']
+        text = '[binaries]\n' + ''.join(f"{key} = ['{self.tools / tool}']\n" for key, tool in (('c', 'clang'), ('cpp', 'clang++'), ('objc', 'clang')))
+        text += f"ar = '{self.tools / 'llvm-ar'}'\npkg-config = '/usr/bin/false'\n"
+        text += "[host_machine]\nsystem = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
+        text += '[properties]\nneeds_exe_wrapper = true\n[built-in options]\n'
+        text += ''.join(f'{key}_args = {flags!r}\n{key}_link_args = {[*flags, "--ld-path=" + LD]!r}\n' for key in ('c', 'cpp', 'objc'))
+        file = output / 'darwin.cross'
+        if not file.is_file() or file.read_text() != text:
+            file.write_text(text)
+        return file
+
+
+def configure(source, build, options, toolchain):
+    """CMake once for these options and tools."""
+    stamp, text = build / 'options', '\n'.join([toolchain, *(f'{k}={v}' for k, v in options.items())])
+    if not stamp.is_file() or stamp.read_text() != text:
+        shutil.rmtree(build, ignore_errors=True)
+        build.mkdir(parents=True)
+        run('cmake', '-G', 'Ninja', '-S', source, '-B', build, *(f'-D{k}={v}' for k, v in options.items()), stdout=subprocess.DEVNULL)
+        stamp.write_text(text)
+
+
+def build_llvm(mac):
+    """LLVM's bitcode reader for arm64e. The generator of its tables has to be of its sources' own version, so that is built first."""
+    source, off = mac.output / 'compiler/llvm/llvm', lambda *names: {'LLVM_' + n: 'OFF' for n in names}
+    host, build, flags = mac.output / 'compiler/llvm-host', mac.output / 'compiler/llvm-build', shlex.join(mac.target)
+    configure(source, host, dict(CMAKE_BUILD_TYPE='MinSizeRel', LLVM_TARGETS_TO_BUILD='', **off(
+        'INCLUDE_TESTS', 'INCLUDE_BENCHMARKS', 'INCLUDE_EXAMPLES', 'ENABLE_ZSTD', 'ENABLE_ZLIB', 'ENABLE_LIBXML2')), mac.toolchain)
+    run('ninja', '-C', host, '-j' + mac.jobs, 'llvm-tblgen')
+    tools = mac.tools
+    configure(source, build, dict(
+        CMAKE_SYSTEM_NAME='Darwin', CMAKE_SYSTEM_PROCESSOR='arm64', CMAKE_OSX_SYSROOT=mac.sdk, CMAKE_BUILD_TYPE='MinSizeRel',
+        CMAKE_C_COMPILER=tools / 'clang', CMAKE_CXX_COMPILER=tools / 'clang++', CMAKE_ASM_COMPILER=tools / 'clang', CMAKE_AR=tools / 'llvm-ar',
+        CMAKE_RANLIB=tools / 'llvm-ranlib', CMAKE_C_FLAGS=flags, CMAKE_CXX_FLAGS=flags, CMAKE_TRY_COMPILE_TARGET_TYPE='STATIC_LIBRARY',
+        LLVM_NATIVE_TOOL_DIR=host / 'bin', LLVM_TABLEGEN=host / 'bin/llvm-tblgen', LLVM_HOST_TRIPLE='arm64e-apple-darwin25', LLVM_TARGETS_TO_BUILD='',
+        **off('BUILD_TOOLS', 'INCLUDE_TESTS', 'INCLUDE_UTILS', 'INCLUDE_EXAMPLES', 'INCLUDE_BENCHMARKS', 'INCLUDE_DOCS', 'ENABLE_ZLIB', 'ENABLE_ZSTD',
+              'ENABLE_LIBXML2', 'ENABLE_LIBEDIT', 'ENABLE_LIBPFM', 'ENABLE_ASSERTIONS', 'ENABLE_CRASH_OVERRIDES', 'ENABLE_BACKTRACES')), mac.toolchain)
+    run('ninja', '-C', build, '-j' + mac.jobs, *('LLVM' + n for n in mac.compiler.LLVM_LIBRARIES))
+
+
+def compiler(mac):
+    """The plug-in for the system's compiler service."""
+    from concurrent.futures import ThreadPoolExecutor
+    mc, root, turnip = mac.compiler, mac.output / 'compiler', mac.output / 'backend/compiler'
+    flags = [*mac.target, '-std=c++20', '-O2', '-fno-rtti', '-fvisibility=hidden', *mc.WARNINGS, *(turnip / 'flags').read_text().split('\n')[:-1],
+             f'-isystem{root / "llvm/llvm/include"}', f'-isystem{root / "llvm-build/include"}']
+    (root / 'objects').mkdir(parents=True, exist_ok=True)
+
+    def one(source):
+        target = root / 'objects' / (source.stem + '.o')
+        return target, subprocess.run([str(a) for a in (mac.tools / 'clang++', *flags, '-c', source, '-o', target)]).returncode
+
+    with ThreadPoolExecutor(int(mac.jobs)) as pool:
+        made = list(pool.map(one, sorted((REPO / 'compiler').glob('*.cpp'))))
+    if any(code for _, code in made):
+        sys.exit(1)
+    product = root / 'libMetalCompiler.dylib'
+    run(LD, '-dylib', '-arch', 'arm64e', '-platform_version', 'macos', DEPLOYMENT, mac.version, '-syslibroot', mac.sdk, '-dead_strip', '-S', '-x',
+        '-install_name', '@rpath/' + product.name, '-exported_symbol', '_MTLCompiler*', '-o', product, *(target for target, _ in made),
+        turnip / 'libturnip.a', *(root / f'llvm-build/lib/libLLVM{n}.a' for n in mc.LLVM_LIBRARIES), '-lc++', '-lz', '-lSystem')
+    return product
+
+
+def sign(path):
+    run('/usr/bin/codesign', '-f', '-s', '-', path)
+
+
+def driver(mac, plugin):
+    """tools/metal_driver.py's compile and link, and its bundle signed ad hoc by codesign."""
+    md, work, bundle = mac.driver, mac.output / 'driver', mac.output / 'TurnipMetal.bundle'
+    executable = work / 'TurnipMetal'
+    objects = md.compile_units(mac.output / 'backend/mesa/include', work / 'objects')
+    md.link(objects, [mac.output / 'backend/driver/libadreno.a'], work / 'frameworks', executable, '-S')
+    shutil.rmtree(bundle, ignore_errors=True)
+    contents, resources = bundle / 'Contents', bundle / 'Contents/Resources'
+    (contents / 'MacOS').mkdir(parents=True)
+    resources.mkdir()
+    shutil.copyfile(REPO / 'driver/Info.plist', contents / 'Info.plist')
+    for source, target in ((executable, contents / 'MacOS/TurnipMetal'), (plugin, resources / 'libAdrenoCompiler.dylib')):
+        shutil.copyfile(source, target)
+        target.chmod(0o755)
+    (resources / 'compiler.identity').write_bytes(md.compiler_identity(plugin))
+    sign(resources / 'libAdrenoCompiler.dylib')
+    sign(bundle)
+    return bundle
+
+
+def programs(mac):
+    """tools/metal_programs.py, with codesign where the container has rcodesign."""
+    mp, out = mac.programs, mac.output / 'programs'
+    mp.run = lambda *args: sign(args[-1]) if args[0] == 'rcodesign' else run(*args)
+    argv, sys.argv = sys.argv, ['tools/metal_programs.py', str(out)]
+    try:
+        mp.main()
+    finally:
+        sys.argv = argv
+
+
+def test(mac, names):
+    built = mac.output / 'TurnipMetal.bundle/Contents/MacOS/TurnipMetal'
+    cache = Path('/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld')
+    # The backend's test stops at the first undefined behaviour, and Apple's clang finds one in Mesa that other compilers do not look for. The
+    # file's name is quoted, as the options end at a blank.
+    found = {'METAL_MESA_SOURCE': mac.output / 'backend/store', 'METAL_DRIVER': built, 'MACOS_SHARED_CACHE': cache}
+    there = {'METAL_MESA_SOURCE': found['METAL_MESA_SOURCE'].is_dir(), 'METAL_DRIVER': built.is_file(),
+             'MACOS_SHARED_CACHE': (cache / 'dyld_shared_cache_arm64e').is_file()}
+    extra = {name: str(value) for name, value in found.items() if there[name] and name not in os.environ}
+    extra['UBSAN_OPTIONS'] = f"halt_on_error=1:suppressions='{MAC / 'ubsan.supp'}'"
+    return subprocess.run([sys.executable, REPO / 'tools/test', *names], env={**os.environ, **extra}).returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--output', type=Path, default=REPO / 'build', help='default: build')
+    parser.add_argument('--inputs', type=Path, default=REPO / 'inputs', help='downloads (default: inputs)')
+    parser.add_argument('--sdk', type=Path, help='the macOS SDK (default: the newest of macOS 26 on this Mac)')
+    parser.add_argument('--jobs', type=int, default=os.cpu_count())
+    parser.add_argument('--programs', action='store_true', help='also build metal-conformance, metal-bench and metal-rays')
+    parser.add_argument('--test', nargs='*', metavar='NAME', help='run tools/test instead of building')
+    args = parser.parse_args()
+    if sys.version_info < (3, 11):
+        parser.error('Python 3.11 or later is needed')
+    output, inputs = args.output.resolve(), args.inputs.resolve()
+    mac = Mac(output, inputs, (args.sdk or find_sdk()).resolve(), args.jobs)
+    if args.test is not None:
+        sys.exit(test(mac, args.test))
+
+    linux = runpy.run_path(str(REPO / 'tools/build'))      # what both builds do: the downloads and the record
+    (output / 'backend').mkdir(parents=True, exist_ok=True)
+    (output / 'compiler/llvm').mkdir(parents=True, exist_ok=True)
+    mac.backend.fetch(output / 'backend/store', inputs / 'git/mesa')
+    mac.backend.prepare(output / 'backend/store', output / 'backend/mesa')
+    linux['unpack_llvm'](inputs, output / 'compiler/llvm')
+    mac.backend.build(output / 'backend/mesa', output / 'backend', sdk=mac.sdk, jobs=mac.jobs)
+    build_llvm(mac)
+    bundle = driver(mac, compiler(mac))
+    if args.programs:
+        programs(mac)
+    (output / 'TurnipMetal.json').write_text(json.dumps(linux['record'](bundle, mac.backend.PIN, mac.sdk, mac.toolchain), indent=2) + '\n')
+    print(bundle)
+
+
+if __name__ == '__main__':
+    main()

@@ -37,6 +37,14 @@ Third-party sources
   1a1321056ffc5428ae925f4680093718b46ca7c2 (MIT), the hardware driver, whose
   layers above the ring and the contexts it replaces.
 
+Changes for the Adreno X2-85
+  This repository is a fork of yzddmr6/TurnipMetal
+  9800a18bd7751120d14d04333ea1735c7b4d87b3. Its history has every change
+  made since. tools/build-mac takes its steps from build.py of
+  AristraHane/AetherMetal 78ef592d4cb89d458550615e5c1562f5c1a1d195
+  (BSD-2-Clause-Patent, Copyright (c) 2026 @hane.fly). Neither project
+  endorses this one.
+
 Build inputs
   tools/Dockerfile (adapted from third_party/macos/kit/Dockerfile of
   yzddMr6/GunyahVM a90a5b4c23aebd424a610b21885f22680b2b2695, GPL-2.0-only)

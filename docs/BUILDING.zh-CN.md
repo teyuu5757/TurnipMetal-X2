@@ -36,6 +36,22 @@ tools/build
 
 再次构建只重做改动涉及的部分。删掉 `build/` 后重来也比第一次快，因为编译结果留在 `inputs/compile-cache`。
 
+## 在 Mac 上
+
+`tools/build-mac` 在 Apple 芯片的 Mac 上做同样的事，不用容器。需要：
+
+- Xcode，以及 macOS 26 的 SDK（`MacOSX26.*.sdk`，在 Xcode 或命令行工具里；也可以用 `--sdk` 指定）；
+- `PATH` 里有 Python 3.11 或更新、meson、ninja 和 cmake，Python 里装有 mako。例如：
+
+```bash
+python3 -m venv build/venv && build/venv/bin/pip install meson ninja cmake mako
+PATH="$PWD/build/venv/bin:$PATH" tools/build-mac
+```
+
+参数 `--output`、`--inputs`、`--sdk`、`--jobs` 和 `--programs` 与 `tools/build` 相同。`tools/build-mac --test [名字...]` 运行 [`tools/test`](TESTING.zh-CN.md)。
+
+苹果自带的 bison 是 2.3，比 Mesa 需要的旧；`PATH` 里没有更新的 bison 时，由 `tools/mac/bison23.py` 改写 Mesa 的两份语法文件。编出的字节和 Linux 上的不同，因为编译器不同。
+
 ## 产物
 
 - `build/TurnipMetal.bundle`；
