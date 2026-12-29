@@ -194,7 +194,9 @@ id makeForCodedTextures(uint64_t textures, NS_NOESCAPE id (^make)(void)) {
 // /Library/GPUBundles/, and the service's sandbox maps code that really is in /System/Library alone. Where the bundle is elsewhere in
 // there, as in /System/Library/Caches, which a Mac has on its writable volume, the path goes through the first of the three.
 static NSString *acceptedPath(NSString *path) {
-    NSString *library = @"/System/Library/", *extensions = @"/System/Library/Extensions/";
+    NSString *library = @"/System/Library/", *extensions = @"/System/Library/Extensions/", *bundles = @"/Library/GPUBundles/";
+    if (const NSRange name = [path rangeOfString:@".bundle/"]; [path hasPrefix:bundles] && name.length)
+        path = [@"/System/Library/Caches/TurnipMetal.bundle/" stringByAppendingString:[path substringFromIndex:NSMaxRange(name)]];
     if (![path hasPrefix:library] || [path hasPrefix:extensions]) return path;
     return [NSString stringWithFormat:@"%@../%@", extensions, [path substringFromIndex:library.length]];
 }
