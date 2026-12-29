@@ -47,6 +47,7 @@ public:
     }
     void restart()
     {
+        (void)lock_.init();
         GpuHeld held(lock_);
         for(Ring &r:rings_) {r.jobs.clear();r.done=r.last;}
         current_=Desktop;

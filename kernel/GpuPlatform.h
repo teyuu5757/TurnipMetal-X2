@@ -71,6 +71,7 @@ public:
     void unlock() {IOSimpleLockUnlockEnableInterrupt(lock_,interrupts_);}
 };
 #else
+#include <stdlib.h>
 #include <mutex>
 struct GpuCall;
 uint64_t GpuNow(void);
@@ -88,9 +89,11 @@ void GpuSleepUs(uint32_t microseconds);
 void GpuDelayUs(uint32_t microseconds);
 class GpuMutex {
     std::mutex m_;
+    bool made_=false;
 public:
-    bool init() {return true;}
-    void lock() {m_.lock();}
+    bool init() {made_=true;return true;}
+    /* In the kernel the lock is a null pointer until then. */
+    void lock() {if(!made_)abort();m_.lock();}
     void unlock() {m_.unlock();}
 };
 using GpuSpin=GpuMutex;
