@@ -47,7 +47,12 @@ A feature that is new, or that the driver newly reports, needs its conformance c
 
 ## How the performance figures are measured
 
-The README's figures come from a OnePlus Pad 2 Pro with default settings. Two drivers are compared on the same version of the system with the same script.
+The README's figures come from a Surface Pro 13-inch, 12th Edition (X2E-78-100), whose GPU clock follows the load up to 1350 MHz:
+
+- **Submitting a job and waiting for it**: `metal-bench submits`, as described below;
+- **Dragging a window**: a program moves its window by itself for 15 seconds, with the frames that reached the panel, which our display driver records. The program is not in this repository.
+
+Upstream's figures ([Architecture](ARCHITECTURE.md)) come from a OnePlus Pad 2 Pro with default settings. Two drivers are compared on the same version of the system with the same script.
 
 - **Submitting a job and waiting for it**: `metal-bench submits`, back to back: 3,000 dispatches of 64 threads, from the command buffer to the return of `waitUntilCompleted`, median;
 - **Scrolling a web page**: Safari, with the frames that reached the panel, which `erhai-bench frames` of onepluspad-2pro-macos reads from the display driver;

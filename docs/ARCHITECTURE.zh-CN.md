@@ -3,6 +3,8 @@
 
 [English](ARCHITECTURE.md)
 
+> 这一页由上游撰写，说的是 Adreno 830 平板。这个仓库只面向 Adreno X2-85，设计相同，但下面的实测数据、光线追踪和多命令环的内容不适用，见 [README](../README.md#已知限制)。
+
 macOS 的画面和 GPU 计算都经过 Metal。平板的 GPU 是高通 Adreno 830，Apple 没有它的驱动，所以这一层由本项目提供。0.15.0 起它叫 TurnipMetal，名字取自做法：在 Mesa 的 Turnip 上实现 Metal。着色器从 Metal 的中间码直接编成 Adreno 机器码，绘制和计算由驱动直接调用 Mesa 的 Turnip 录制，原来夹在中间的转译层没有了。0.17.0 起，同一套代码也提供 Metal 4，GPU 计算能运行 PyTorch、MLX 和 llama.cpp。
 
 本页说明它为什么这样设计、怎样工作、和社区里其他做法有什么不同，以及实测结果。构建和测试见[构建](BUILDING.zh-CN.md)与[测试](TESTING.zh-CN.md)，用到其他设备见[移植](PORTING.zh-CN.md)。本页的版本号是 [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) 的：TurnipMetal 从那里开始，Adreno 830 的硬件驱动也在那里。

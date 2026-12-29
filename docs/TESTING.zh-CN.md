@@ -47,7 +47,12 @@ sudo apt install build-essential clang llvm-21-dev libdrm-dev meson ninja-build 
 
 ## 性能数据怎样测得
 
-README 里的数据来自默认设置的一加平板 2 Pro。比较两份驱动时，系统版本和脚本都相同。
+README 里的数据来自 Surface Pro 13 英寸第 12 版（X2E-78-100），GPU 频率随负载变化，最高 1350 MHz：
+
+- **提交一个任务并等它完成**：`metal-bench submits`，方法见下；
+- **拖动窗口**：一个程序自己移动窗口 15 秒，帧数是到达屏幕的帧，由我们的显示驱动记录。这个程序不在本仓库里。
+
+上游的数据（见[架构](ARCHITECTURE.zh-CN.md)）来自默认设置的一加平板 2 Pro。比较两份驱动时，系统版本和脚本都相同。
 
 - **提交一个任务并等它完成**：`metal-bench submits`，连续提交 3,000 次、每次 64 个线程的计算，从创建命令缓冲到 `waitUntilCompleted` 返回，取中位数；
 - **网页滚动**：Safari，帧数是到达屏幕的帧，由 onepluspad-2pro-macos 的 `erhai-bench frames` 从显示驱动读取；

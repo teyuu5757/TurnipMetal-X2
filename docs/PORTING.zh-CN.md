@@ -3,6 +3,8 @@
 
 [English](PORTING.md)
 
+> 这一页由上游撰写。这个仓库只面向 Adreno X2-85，编号是 `0x44070031`；骁龙 8 至尊版的设备请用[上游](https://github.com/yzddmr6/TurnipMetal)。
+
 要改什么，取决于换的是设备、芯片还是系统；其余部分保持不变。
 
 ## 另一台骁龙 8 至尊版设备

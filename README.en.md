@@ -1,107 +1,106 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause-Patent -->
 <div align="center">
 
-# TurnipMetal
+# TurnipMetal-X2
 
-**Apple's Metal, running natively on Qualcomm Adreno GPUs**
+**Apple's Metal, running natively on the Snapdragon X2 Elite**
 
-A complete Metal driver for Adreno: user-space driver, shader compiler and the core of the kernel driver.<br>
-The system loads it like any other GPU. The desktop, applications and machine learning frameworks run unchanged.
+[TurnipMetal](https://github.com/yzddmr6/TurnipMetal) for the Adreno X2-85: user-space driver, shader compiler and the core of the kernel driver.<br>
+The system loads it like any other GPU. The desktop and applications run unchanged.
 
-![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20830-red) ![tests](https://img.shields.io/badge/conformance-360%2F360-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
+![Metal](https://img.shields.io/badge/Metal-3%20%7C%204-lightgrey) ![GPU](https://img.shields.io/badge/GPU-Adreno%20X2--85-red) ![tests](https://img.shields.io/badge/conformance-334%20passed%20%C2%B7%2026%20skipped-brightgreen) [![license](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
 
-[Status](#status) · [Performance](#performance) · [Architecture](#architecture) · [Approaches compared](#approaches-compared) · [Porting](#porting) · [Building](#building) · [中文](README.md)
-
-<a href="docs/images/metal.en.jpg"><img src="docs/images/tablet.en.jpg" alt="A Metal application on a Snapdragon 8 Elite tablet" width="100%"></a>
-
-<sub>The screen is a capture from the device, the body is an illustration</sub>
-
-| 360 / 360 | about 4,500 | 32 µs | 75 tokens/s |
-| :---: | :---: | :---: | :---: |
-| conformance cases pass on the device | MotionMark 1.3.1 (Safari) | to submit a job and wait for it | Qwen3 0.6B on the tablet (MLX) |
+[Differences from upstream](#differences-from-upstream) · [Status](#status) · [Performance](#performance) · [Known limits](#known-limits) · [Using it](#using-it) · [Building](#building) · [中文](README.md)
 
 </div>
 
-## Highlights
+> [!NOTE]
+> The shaders this repository compiles are for the Adreno X2-85 alone. For the Snapdragon 8 Elite (Adreno 830) use [upstream](https://github.com/yzddmr6/TurnipMetal).
+>
+> The driver's design and nearly all of its code are upstream's. What is here is only what the X2-85 needed, on top of upstream's `9800a18`.
 
-- **Metal 3 and Metal 4**: hardware ray tracing, mesh shaders, tile shaders, sparse resources, function pointers and the machine learning encoder. Both interfaces share one recording layer, so resources, barriers and synchronisation are implemented once.
-- **Straight to machine code**: shaders go from Metal's intermediate code (AIR) to Adreno machine code, without SPIR-V and without a translation to Vulkan. Compilation runs in the system's compiler service and fills the system's shader cache.
-- **Built on Mesa**: tiled rendering, framebuffer compression and hardware errata come from Mesa's Turnip and ir3, which upstream maintains.
-- **Kernel core included**: memory reclaim, timelines across processes, preemption between hardware queues and fair scheduling by GPU time are all independent of the chip. A hardware driver implements a single header.
-- **Graphics and compute**: OpenGL, OpenCL and WebGPU, as well as PyTorch, MLX and llama.cpp.
-- **Compact**: about 23,000 lines in user space, with no runtime switches and no branches for particular applications or devices, the system's compositor aside.
+## Differences from upstream
+
+| Change | Why |
+| --- | --- |
+| Shaders are compiled for `0x44070031` (X2-85) | Upstream's are for the Adreno 830, and the driver takes only a GPU with the same number |
+| The screen's pictures are plain rows, without Qualcomm's framebuffer compression | Our display driver copies pictures row by row and does not know that compression |
+| The bundle may be installed outside the system volume | The system volume stays as it is. The compiler service loads code from `/System/Library` only, so a second copy goes into its cache directory |
+| The kernel core takes a surface from inside the kernel (`adoptSurface`) | A display driver can have the GPU copy WindowServer's frame, behind the jobs that draw it |
+| The kernel core says who has the GPU (`busyWith`, `served`) | To find out why a frame took long |
+| Builds and tests directly on a Mac (`tools/build-mac`) | Upstream builds in a Linux container |
+| In the tests, a lock that was never made is an error | On a device this resets the machine, and the tests did not notice |
+
+Each is a commit of its own, with its reasons in the message.
 
 ## Status
 
-✅ supported　🟡 partially supported, or port in progress
-
-### GPUs and devices
+✅ supported　🟡 partially supported　⬜ not tested on the X2-85 yet　❌ not supported
 
 | GPU | Chip | Device | Status |
 | --- | --- | --- | --- |
-| Adreno 830 | Snapdragon 8 Elite (SM8750) | OnePlus Pad 2 Pro, OPPO Pad 4 Pro and OnePlus Pad 3, macOS 27 | ✅ in daily use |
-| Adreno 830 | Snapdragon 8 Elite (SM8750) | OnePlus 13, macOS 27 | 🟡 port in progress |
+| Adreno X2-85 (3 slices) | Snapdragon X2 Elite (X2E-78-100) | Surface Pro 13-inch, 12th Edition, macOS 27.3 | 🟡 desktop and applications work, port in progress |
 
-All Snapdragon 8 Elite devices have the same GPU and share one driver bundle. The hardware driver is in [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos); a new device brings only its firmware and glue code. See [Porting](#porting).
+Of the 360 cases of upstream's conformance program, 334 pass on the device, 26 are skipped as not supported and none fails.
 
-### Features
-
-| Area | Status | What is supported |
+| Area | Status | Notes |
 | --- | :---: | --- |
-| Rendering | ✅ | Tessellation, multisampling with up to eight samples and custom positions, programmable blending, raster order groups, barycentric coordinates, rasterization rate maps, vertex amplification |
-| Mesh shaders | ✅ | Object and mesh functions, also with counts that the GPU writes |
-| Ray tracing | ✅ | On the GPU's ray tracing unit: intersectors, ray queries, intersection functions, nested instances, refitting and compaction |
-| Tile shaders and imageblocks | 🟡 | Implicit and explicit layouts, threadgroup memory of a pass; one sample a pixel |
-| GPU-driven rendering | ✅ | Indirect command buffers whose draws and dispatches the GPU can write |
-| Compute | ✅ | SIMD-group matrices, 64-bit atomics, function pointers and tables, dynamic libraries |
-| Resources | ✅ | Sparse buffers and textures, argument buffers, heaps, events and surfaces shared between processes |
-| Metal 4 | ✅ | Queues, argument tables, compiler, archives, barriers, timestamps, texture view pools, tensors and the machine learning encoder |
-| OpenGL, OpenCL | ✅ | Through the system's own renderers |
+| Rendering, mesh shaders | ✅ | Tessellation, multisampling, programmable blending, raster order groups, rasterization rate maps and more. The vertex format `floatRGB9E5` is not supported |
+| Tile shaders and imageblocks | 🟡 | One sample a pixel, as upstream |
+| GPU-driven rendering, compute | ✅ | Indirect command buffers, 64-bit atomics, function pointers, dynamic libraries |
+| Resources | ✅ | Sparse buffers and textures, heaps, events and surfaces shared between processes |
+| Metal 4 | ✅ | All but ray tracing |
+| Ray tracing | ❌ | Our kernel does not report it yet, which skips 25 cases. The hardware has it |
+| OpenGL, OpenCL, PyTorch, MLX, llama.cpp | ⬜ | Supported by upstream on the Adreno 830 |
 
-The driver reports the GPU families Apple 1–3, Mac 1–2, Common 1–3 and Metal 4. [Architecture](docs/ARCHITECTURE.md#not-supported) has the exact limits of each area.
+[Architecture](docs/ARCHITECTURE.md#not-supported) has the exact limits of each area.
 
 ## Performance
 
-OnePlus Pad 2 Pro, default settings, one version of the system and the driver:
+Surface Pro 13-inch, 12th Edition, macOS 27.3, 120 Hz display, GPU at up to 1350 MHz:
 
 | Measurement | Result |
 | --- | ---: |
-| Scrolling a web page | 115 fps (120 Hz display) |
-| MotionMark 1.3.1 (Safari, browserbench.org) | about 4,500 |
-| Submitting a job and waiting for it | 32 µs |
-| First use of the GPU by an application | 20 ms |
-| MLX, Qwen3 0.6B (4-bit) | 75 tokens/s |
-| MLX single-precision matrix multiplication, 2048 × 2048 | 286 GFLOPS |
+| Dragging a window for 15 seconds, average | 119.7 fps |
+| the same, slowest 1% of frames | 106.2 fps |
+| the same, 95% of frames within | 8.7 ms |
+| Submitting a job and waiting for it (`metal-bench submits`, median) | 28 µs |
 
-[Testing](docs/TESTING.md) describes how these are measured.
+- The dragging figures are the second of two runs in one start. The first averaged 119.5 fps, with 87.7 fps for the slowest 1%.
+- Submitting took 28 µs in both runs. The GPU's clock was not held still, so this does not compare directly with upstream's figure from a tablet.
+- MotionMark and machine learning frameworks have not been measured.
+
+## Known limits
+
+- **All jobs share one command ring.** Upstream uses four, so that the desktop can interrupt other programs. On our X2-85, 41 registers are 0 after a switch of rings and everything drawn from then on is empty; why is not known. So the hardware driver stays on one ring, and while another program keeps the GPU busy the desktop stands still until that is done.
+- **The screen's pictures are not compressed**, which costs some memory bandwidth.
+- **The system still shows the name "Adreno 830".** It is written in upstream's code and has not been changed yet.
+
+## Using it
+
+This repository is the Metal driver and the scheduling core for the kernel. It does not work by itself: a hardware driver has to power the GPU, load its firmware, set up the SMMU and the command rings, and implement [`kernel/GpuHardware.h`](kernel/GpuHardware.h). Ours is not public yet; the [porting guide](docs/PORTING.md) says how to write one. The kernel has to report the chip number `0x44070031`.
+
+The bundle goes to two places:
+
+1. `/Library/GPUBundles/`, where Metal loads it, under the name in the accelerator service's `MetalPluginName`;
+2. `/System/Library/Caches/TurnipMetal.bundle`, where the system's compiler service loads the shader compiler.
+
+Both have to come from the same build.
+
+## Building
+
+On a Mac with Apple silicon and Xcode:
+
+```bash
+tools/build-mac                 # makes build/TurnipMetal.bundle
+tools/build-mac --test          # the tests that need no device
+```
+
+[Building](docs/BUILDING.md#on-a-mac) lists the tools it needs. Upstream's `tools/build`, which builds in a Linux container, is still here, but we have not built this repository with it.
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    subgraph app["Application process"]
-        framework["Metal.framework (system)"] --> driver["driver<br/>Metal's rules"]
-        driver --> backend["backend<br/>Adreno's rules, with Mesa's Turnip"]
-    end
-    subgraph service["The system's Metal compiler service"]
-        compiler["compiler<br/>AIR → NIR → machine code"]
-    end
-    subgraph kernel["XNU kernel"]
-        core["kernel<br/>memory, timelines, scheduling"]
-        chip["hardware driver (from the system project)<br/>power, rings, recovery"]
-        core -- "GpuHardware.h" --> chip
-    end
-    framework -- "shaders not in the cache" --> compiler
-    compiler -- "shader_abi.h" --> driver
-    backend -- "gpu_abi.h" --> core
-    chip --> hw["Adreno"]
-```
-
-Three principles:
-
-1. **One owner for each fact.** Only the kernel decides when memory can be reclaimed; one header defines the state that affects machine code.
-2. **Nothing is rewritten that the system or upstream already has.** Command buffer state, reflection and caching belong to Metal.framework, hardware details to Mesa.
-3. **A difference lives in one place.** Another chip, system or device each has its place; the rest of the code does not need to know.
+The same as upstream's: shaders go from Metal's intermediate code (AIR) straight to Adreno machine code, without SPIR-V or Vulkan; command streams and hardware details come from Mesa's Turnip and ir3.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -112,54 +111,19 @@ Three principles:
 | `mesa/` | Patches to Mesa |
 | `kernel/` | Memory, timelines, scheduling; `GpuHardware.h` states what it needs of the hardware |
 
-## Approaches compared
-
-| | Translation to Vulkan | A command stream of its own | **TurnipMetal** |
-| --- | --- | --- | --- |
-| Shaders | AIR → SPIR-V → NIR → machine code | AIR → NIR → machine code, with its own parser and optimiser | AIR → NIR → machine code, parsed by upstream LLVM |
-| Compiled in | the application | the application | the system's compiler service, cached by the system |
-| Hardware details | Mesa, behind a translation layer | implemented and maintained by the project | Mesa, called directly |
-| Command buffers, reflection, cache | its own | its own | from Metal.framework |
-| User-space code | about 54,000 lines | about 179,000 lines | **about 23,000 lines** |
-| Submitting a job and waiting for it | 204 µs | 67 µs | **32 µs** |
-| Suited to | bringing up a new GPU quickly | deep tuning for one GPU | a complete desktop system, maintained for years |
-
-All measured on the same tablet; the conditions are in [Architecture](docs/ARCHITECTURE.md).
-
-## Porting
-
-On the OnePlus Pad 2 Pro, OPPO Pad 4 Pro and OnePlus Pad 3, install [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos); the driver is included. For anything else, start with the [porting guide](docs/PORTING.md):
-
-| Target | What to provide | What stays as it is |
-| --- | --- | --- |
-| Another Snapdragon 8 Elite device | GPU firmware and glue code | TurnipMetal and the hardware driver |
-| Another Adreno GPU | A hardware driver that implements `kernel/GpuHardware.h` | Driver, compiler and scheduler; Mesa handles the differences in shaders and command streams |
-| Another Apple system | A kernel that implements `gpu_abi.h`, which can use `kernel/` as it is | Compiler and backend |
-
-## Building
-
-```bash
-tools/build            # makes build/TurnipMetal.bundle
-tools/test             # every test that needs no device
-```
-
-Builds on Linux with the toolchain in a container; the macOS SDK has to be taken from Xcode. Each [release](../../releases) carries the bundle that passed the full test run on hardware.
+[Architecture](docs/ARCHITECTURE.md) has the design and measurements. That page is upstream's, and its figures come from an Adreno 830 tablet.
 
 ## Contributing
 
-Ports to new devices, chips and systems are welcome. Please read [Contributing](CONTRIBUTING.md) first: the core knows no particular device, and a feature that is claimed needs results from hardware.
+Problems and changes that concern the X2-85 belong here, all others go to [upstream](https://github.com/yzddmr6/TurnipMetal). [Contributing](CONTRIBUTING.md) has the rules.
 
 ## Acknowledgements
 
-TurnipMetal builds on:
-
-- [Mesa](https://mesa3d.org/) and freedreno, whose Turnip and ir3 do the hardest part;
+- yzddmr6, the author of [TurnipMetal](https://github.com/yzddmr6/TurnipMetal), and its contributors: the driver itself;
+- [Mesa](https://mesa3d.org/) and freedreno: Turnip and ir3;
 - [LLVM](https://llvm.org/), which reads Metal's intermediate code;
-- [ArmSmmu4K](https://github.com/UniXNU/ArmSmmu4K) by UniXNU: page tables;
-- [Adreno830](https://github.com/Shad0w23333/Adreno830) by Shad0w23333, the hardware driver that the kernel core grew on;
-- Leo Zhang, HuJK, Thxsry, Snapintosh and all contributors.
-
-Related: [AetherMetal](https://github.com/AristraHane/AetherMetal) brings TurnipMetal to iOS 27 and the Adreno 840.
+- [AetherMetal](https://github.com/AristraHane/AetherMetal): the steps for building on a Mac;
+- [ArmSmmu4K](https://github.com/UniXNU/ArmSmmu4K) by UniXNU, [Adreno830](https://github.com/Shad0w23333/Adreno830) by Shad0w23333, and Leo Zhang, HuJK, Thxsry and Snapintosh.
 
 [NOTICE](NOTICE) has the full list.
 
@@ -167,4 +131,4 @@ Related: [AetherMetal](https://github.com/AristraHane/AetherMetal) brings Turnip
 
 [BSD-2-Clause-Patent](LICENSE). `kernel/` and the patches to Mesa are MIT; the SPDX line of each file decides.
 
-Not affiliated with Apple, Qualcomm or the Mesa project. Metal, macOS and iOS are trademarks of Apple Inc.; Adreno and Snapdragon are trademarks of Qualcomm.
+Not affiliated with Apple, Qualcomm, Microsoft, the Mesa project or upstream TurnipMetal. Metal, macOS and iOS are trademarks of Apple Inc.; Adreno and Snapdragon are trademarks of Qualcomm; Surface is a trademark of Microsoft.

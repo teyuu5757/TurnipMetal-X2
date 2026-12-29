@@ -3,6 +3,8 @@
 
 [中文](PORTING.zh-CN.md)
 
+> This page is upstream's. This repository is for the Adreno X2-85 alone; its number is `0x44070031`. For devices with the Snapdragon 8 Elite use [upstream](https://github.com/yzddmr6/TurnipMetal).
+
 What changes depends on what is new: the device, the chip or the system. Everything else stays as it is.
 
 ## Another Snapdragon 8 Elite device

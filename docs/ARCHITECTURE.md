@@ -3,6 +3,8 @@
 
 [中文](ARCHITECTURE.zh-CN.md)
 
+> This page is upstream's and is about a tablet with the Adreno 830. This repository is for the Adreno X2-85 alone; the design is the same, but the measurements, ray tracing and the use of several rings do not apply here. See the [README](../README.en.md#known-limits).
+
 Everything macOS draws, and everything it computes on the GPU, goes through Metal. The tablet's GPU is a Qualcomm Adreno 830, for which Apple has no driver, so this project supplies that layer. Since 0.15.0 it is TurnipMetal, named after what it does: it implements Metal on Mesa's Turnip. Shaders are compiled from Metal's intermediate code straight to Adreno machine code, and the driver records draws and computations by calling Mesa's Turnip directly. The translation layer that used to sit in between is gone. Since 0.17.0 the same code also provides Metal 4, and PyTorch, MLX and llama.cpp run on the GPU.
 
 This page explains why it is designed as it is, how it works, how it differs from the other approaches in the community, and what we measured. For how it is built and tested, see [Building](BUILDING.md) and [Testing](TESTING.md); for other devices, [Porting](PORTING.md). Version numbers on this page are those of [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos), where TurnipMetal began and which has the hardware driver of the Adreno 830.
