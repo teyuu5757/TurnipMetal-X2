@@ -79,7 +79,11 @@ struct Pages {
     IOOptionBits purge=kIOMemoryPurgeableNonVolatile;
     explicit Pages(size_t size):bytes(static_cast<uint8_t *>(std::aligned_alloc(Page,size))),physical(size/Page)
     {
+#ifdef __APPLE__
+        std::memset(bytes,0,size);                     /* Darwin's MADV_DONTNEED leaves what was there */
+#else
         madvise(bytes,size,MADV_DONTNEED);             /* zeros, and resident only where it is used */
+#endif
         newest=this;
     }
     ~Pages() {evict();std::free(bytes);}
